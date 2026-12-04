@@ -22,11 +22,13 @@ export function getSerialApi(): SerialApiLike | null {
 
 export function parseEsp32Line(line: string): Esp32HardwareMessage | null {
   const trimmed = line.trim()
-  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return null
+  const jsonStart = trimmed.indexOf('{')
+  const jsonEnd = trimmed.lastIndexOf('}')
+  if (jsonStart < 0 || jsonEnd < jsonStart) return null
 
   let parsed: Record<string, unknown>
   try {
-    parsed = JSON.parse(trimmed) as Record<string, unknown>
+    parsed = JSON.parse(trimmed.slice(jsonStart, jsonEnd + 1)) as Record<string, unknown>
   } catch {
     throw new Error('ESP32 sent invalid JSON')
   }

@@ -14,12 +14,16 @@ export function useEsp32Serial(
   const supported = isWebSerialSupported()
   const portRef = useRef<SerialPortLike | null>(null)
   const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null)
+  const noDataTimerRef = useRef<number | null>(null)
   const [connected, setConnected] = useState(false)
   const [portName, setPortName] = useState('')
   const [error, setError] = useState('')
 
   const readLoop = useCallback(async (port: SerialPortLike) => {
-    if (!port.readable) return
+    if (!port.readable) {
+      setError('Serial port opened without a readable stream.')
+      return
+    }
     const reader = port.readable.getReader()
     readerRef.current = reader
     const decoder = new TextDecoder()
@@ -38,6 +42,10 @@ export function useEsp32Serial(
               const message = await parseEsp32Line(line)
               if (message) {
                 onMessage(message)
+                if (noDataTimerRef.current !== null) {
+                  window.clearTimeout(noDataTimerRef.current)
+                  noDataTimerRef.current = null
+                }
                 setError('')
               }
             } catch (parseError) {
@@ -66,17 +74,32 @@ export function useEsp32Serial(
       setError('')
       const port = await serial.requestPort()
       await port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: 'none' })
+      if (!port.readable) {
+        await port.close()
+        throw new Error('The selected port has no readable stream. Check the ESP32 USB serial port.')
+      }
       portRef.current = port
       setConnected(true)
       setPortName('USB Serial Device')
+      noDataTimerRef.current = window.setTimeout(() => {
+        setError('Port is open, but no ESP32 JSON arrived. Check the selected port and close Serial Monitor.')
+      }, 5000)
       void readLoop(port)
     } catch (connectError) {
+      if (noDataTimerRef.current !== null) {
+        window.clearTimeout(noDataTimerRef.current)
+        noDataTimerRef.current = null
+      }
       setConnected(false)
       setError(connectError instanceof Error ? connectError.message : 'Could not open the ESP32 serial port')
     }
   }, [readLoop, supported])
 
   const disconnect = useCallback(async () => {
+    if (noDataTimerRef.current !== null) {
+      window.clearTimeout(noDataTimerRef.current)
+      noDataTimerRef.current = null
+    }
     try {
       await readerRef.current?.cancel()
     } catch {
