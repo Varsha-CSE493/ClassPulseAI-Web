@@ -24,15 +24,17 @@ To connect a REST backend:
 
 The frontend is prepared for Web Serial API permission prompts only in supported desktop browsers.
 
-## Direct ESP32 USB Serial
+## Direct ESP32 USB Serial & Live Inputs
 
-In Chrome or Edge on desktop, click **Connect** and select the ESP32-S3 serial port. The dashboard opens it at 115200 baud and parses the same newline-delimited JSON emitted by `esp32_classpulse.ino`:
+In Chrome or Edge on desktop (including on the deployed HTTPS GitHub Pages site), click **Connect** (or **Auto-detect** for previously paired ports) and select your ESP32 USB serial port. The dashboard opens it at 115200 baud (configurable to 9600 or 57600), switches cleanly to `LIVE SESSION`, and parses newline-delimited JSON emitted by `esp32_classpulse.ino`:
 
 ```json
 {"deviceId":"ESP32-S3-CLASSROOM-01","classroomId":1,"eventId":"...","eventType":"ENTRY","studentCount":12,"sensor1":false,"sensor2":false}
 ```
 
-Supported `eventType` values are `ENTRY`, `EXIT`, and `HEARTBEAT`. Occupancy is clamped to 0–60, messages for classrooms other than Classroom 01 are rejected, and direct serial input updates the dashboard immediately.
+Supported `eventType` values are `ENTRY`, `EXIT`, and `HEARTBEAT` (plus `STATUS`). Occupancy is clamped to 0–60, duplicate `eventId` entries are ignored, IR sensor states (`TRIGGERED` / `AVAILABLE`) update live, and linear trend analytics + charts recalculate immediately from the live session data.
+
+You can also send commands directly to the connected ESP32 over Serial TX (`ENTRY`, `EXIT`, `STATUS`, `RESET`, or custom lines/JSON), inspect the live RX/TX Serial Monitor, or give direct classroom inputs (`+1 Entry`, `-1 Exit`, `Count 0–60`, `Reset`) from the dashboard at any time.
 
 When `VITE_API_MODE=live`, each accepted hardware message is also submitted to:
 

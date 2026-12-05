@@ -4,6 +4,14 @@ export type HardwareStatus =
   | 'UNAVAILABLE'
   | 'AWAITING DATA'
   | 'AVAILABLE'
+  | 'TRIGGERED'
+
+export interface SerialLogEntry {
+  id: string
+  time: string
+  direction: 'RX' | 'TX' | 'SYS'
+  text: string
+}
 
 export interface Esp32HardwareMessage {
   deviceId: string
@@ -19,7 +27,7 @@ export interface Esp32HardwareMessage {
 export interface OccupancyRecord {
   id: number
   studentCount: number
-  event: 'ENTRY' | 'EXIT'
+  event: 'ENTRY' | 'EXIT' | 'SYNC'
   timestamp: string
   source: string
 }
