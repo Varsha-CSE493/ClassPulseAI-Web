@@ -1,0 +1,10 @@
+services:
+  web:
+    build:
+      context: .
+      args:
+        VITE_BASE_PATH: /
+    image: ghcr.io/varsha-cse493/classpulseai-web:latest
+    ports:
+      - "8080:80"
+    restart: unless-stopped

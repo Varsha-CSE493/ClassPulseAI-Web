@@ -71,3 +71,20 @@ Expected URL:
 `https://varsha-cse493.github.io/ClassPulseAI-Web/`
 
 GitHub Pages hosts the static frontend only. The Java/MySQL backend must be hosted separately and allow browser access from the GitHub Pages origin.
+
+## Docker & GitHub Container Registry
+
+Pushing to `main` also triggers `.github/workflows/docker.yml` to build and push the multi-stage Nginx Docker image to GitHub Container Registry (`ghcr.io/varsha-cse493/classpulseai-web:latest`).
+
+```powershell
+docker pull ghcr.io/varsha-cse493/classpulseai-web:latest
+docker run -d -p 8080:80 --name classpulseai-web ghcr.io/varsha-cse493/classpulseai-web:latest
+```
+
+Or build locally with Docker Compose:
+
+```powershell
+docker compose up --build -d
+```
+
+Open `http://localhost:8080` in desktop Chrome or Edge (`localhost` supports Web Serial API for direct ESP32 connection).

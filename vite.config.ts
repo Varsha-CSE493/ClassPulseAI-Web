@@ -4,5 +4,5 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
-  base: '/ClassPulseAI-Web/',
+  base: process.env.VITE_BASE_PATH ?? '/ClassPulseAI-Web/',
 })
