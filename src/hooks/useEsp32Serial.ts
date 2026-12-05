@@ -36,6 +36,7 @@ export function useEsp32Serial(
   const [statusMessage, setStatusMessage] = useState('')
   const [error, setError] = useState('')
   const [logs, setLogs] = useState<SerialLogEntry[]>([])
+  const [rxCount, setRxCount] = useState(0)
 
   const appendLog = useCallback((direction: SerialLogEntry['direction'], text: string) => {
     setLogs((prev) => [makeLog(direction, text), ...prev].slice(0, 40))
@@ -78,6 +79,7 @@ export function useEsp32Serial(
       const processLine = (rawLine: string) => {
         const line = rawLine.trim()
         if (!line) return
+        setRxCount((c) => c + 1)
         appendLog('RX', line)
         try {
           const message = parseEsp32Line(line)
@@ -141,8 +143,8 @@ export function useEsp32Serial(
     setError('')
     try {
       await port.open({ baudRate, dataBits: 8, stopBits: 1, parity: 'none' })
-      // Assert DTR without toggling RTS so ESP32-S3 Native USB CDC begins streaming without resetting the chip.
-      await port.setSignals?.({ dataTerminalReady: true, requestToSend: false }).catch(() => undefined)
+      // Assert both DTR and RTS so ESP32-S3 USB-CDC streams while keeping EN=1 and IO0=1 on auto-reset circuits.
+      await port.setSignals?.({ dataTerminalReady: true, requestToSend: true }).catch(() => undefined)
       if (!port.readable) {
         await port.close().catch(() => undefined)
         throw new Error('The selected port has no readable stream. Check the ESP32 USB serial port.')
@@ -150,6 +152,7 @@ export function useEsp32Serial(
       const label = formatSerialLabel(port)
       portRef.current = port
       setConnected(true)
+      setRxCount(0)
       setPortName(label)
       setStatusMessage('Connected — listening for ESP32 data. You can also send commands below.')
       appendLog('SYS', `Connected to ${label} @ ${baudRate} baud`)
@@ -285,6 +288,7 @@ export function useEsp32Serial(
     statusMessage,
     error,
     logs,
+    rxCount,
     connect,
     autoDetect,
     disconnect,

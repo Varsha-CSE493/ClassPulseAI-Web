@@ -380,6 +380,11 @@ export default function App() {
   if (loading) return <main className="dashboard loading-screen"><div className="spinner" /><span>Loading ClassPulse data...</span></main>
   if (!data) return <main className="dashboard loading-screen"><p>{error || 'No dashboard data available.'}</p></main>
 
+  const handleSerialConnect = async () => {
+    ensureLiveSession()
+    await serial.connect()
+  }
+
   const handleSerialToggle = async () => {
     if (serial.connected) {
       await serial.disconnect()
@@ -392,8 +397,7 @@ export default function App() {
       } : current)
       return
     }
-    ensureLiveSession()
-    await serial.connect()
+    await handleSerialConnect()
   }
 
   const handleAutoDetect = async () => {
@@ -464,7 +468,13 @@ export default function App() {
         <MetricCard
           label="Current Students"
           value={current}
-          detail={data.mode === 'DEMO' ? 'Demo sample count' : serial.connected ? 'Live ESP32 count' : 'Live session count'}
+          detail={
+            serial.connected
+              ? `ESP32 connected · ${serial.rxCount} serial packet${serial.rxCount === 1 ? '' : 's'} received`
+              : data.mode === 'DEMO'
+                ? 'Demo sample count'
+                : 'Live session count'
+          }
           accent="#3B82F6"
         />
         <MetricCard label="Available Seats" value={available} detail="Out of 60 seats" accent="#20B8AA" />
@@ -523,7 +533,7 @@ export default function App() {
               <button
                 type="button"
                 title="Select serial port"
-                onClick={() => void serial.connect()}
+                onClick={() => void handleSerialConnect()}
                 disabled={!serial.supported || serial.connected || serial.connecting}
               >
                 <RefreshCw size={16} />

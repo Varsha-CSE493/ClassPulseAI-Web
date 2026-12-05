@@ -70,9 +70,9 @@ function normalizeEventType(raw: unknown): Esp32HardwareMessage['eventType'] | n
 
 function parsePlainTextEsp32Line(trimmed: string): Esp32HardwareMessage | null {
   const upper = trimmed.toUpperCase()
-  const hasEntry = /\b(ENTRY|ENTERED|STUDENT_IN)\b/.test(upper)
-  const hasExit = /\b(EXIT|EXITED|STUDENT_OUT)\b/.test(upper)
-  const countMatch = trimmed.match(/\b(?:student\s*count|students|occupancy|count)\s*[:=]\s*(-?\d+)/i)
+  const hasEntry = /\b(ENTRY|ENTER|ENTERED|ENTERING|STUDENT[_\s]*IN|PERSON[_\s]*IN)\b/.test(upper)
+  const hasExit = /\b(EXIT|EXITED|EXITING|LEAVE|LEFT|STUDENT[_\s]*OUT|PERSON[_\s]*OUT)\b/.test(upper)
+  const countMatch = trimmed.match(/\b(?:student\s*count|total\s*students|current\s*students|students|occupancy|present|count|total)\s*[:=]\s*(-?\d+)/i)
   const ir1Trigger = /\b(?:ir\s*1|sensor\s*1)\s*[:=]?\s*(1|true|high|triggered|detected|active)\b/i.test(trimmed)
   const ir2Trigger = /\b(?:ir\s*2|sensor\s*2)\s*[:=]?\s*(1|true|high|triggered|detected|active)\b/i.test(trimmed)
 
@@ -149,7 +149,7 @@ export function parseEsp32Line(line: string): Esp32HardwareMessage | null {
     throw new Error('eventType must be ENTRY, EXIT, or HEARTBEAT')
   }
 
-  const rawCount = parsed.studentCount ?? parsed.student_count ?? parsed.count ?? parsed.students ?? parsed.occupancy ?? parsed.total
+  const rawCount = parsed.studentCount ?? parsed.student_count ?? parsed.currentStudents ?? parsed.current_students ?? parsed.count ?? parsed.students ?? parsed.occupancy ?? parsed.present ?? parsed.total
   let studentCount: number | undefined
   if (rawCount !== undefined && rawCount !== null && rawCount !== '') {
     const parsedNum = Number(rawCount)
