@@ -253,7 +253,7 @@ export default function App() {
   const [commandInput, setCommandInput] = useState('')
   const [manualCountDraft, setManualCountDraft] = useState<string | null>(null)
   const [showSerialLog, setShowSerialLog] = useState(true)
-  const seenEventIdsRef = useRef<Set<string>>(new Set())
+  const lastEventFingerprintRef = useRef<Map<string, string>>(new Map())
   const manualIdCounterRef = useRef(1001)
 
   useEffect(() => {
@@ -271,25 +271,30 @@ export default function App() {
   }, [liveData])
 
   const handleHardwareMessage = useCallback((message: Esp32HardwareMessage) => {
-    if (message.classroomId !== 1) {
-      setSerialWarning(`Rejected update: classroomId ${message.classroomId} does not match Classroom 01`)
-      return
-    }
-    if (message.eventType !== 'HEARTBEAT') {
-      if (seenEventIdsRef.current.has(message.eventId)) return
-      seenEventIdsRef.current.add(message.eventId)
-      if (seenEventIdsRef.current.size > 500) {
-        const first = seenEventIdsRef.current.values().next().value
-        if (first) seenEventIdsRef.current.delete(first)
+    const fingerprint = `${message.eventType}:${message.studentCount ?? 'auto'}:${message.sensor1}:${message.sensor2}`
+    if (message.eventType !== 'HEARTBEAT' && message.hasExplicitEventId) {
+      if (lastEventFingerprintRef.current.get(message.eventId) === fingerprint) return
+      lastEventFingerprintRef.current.set(message.eventId, fingerprint)
+      if (lastEventFingerprintRef.current.size > 500) {
+        const firstKey = lastEventFingerprintRef.current.keys().next().value
+        if (firstKey) lastEventFingerprintRef.current.delete(firstKey)
       }
     }
 
     setSerialWarning('')
     setLiveData((current) => {
-      const base = current ?? fetchedData ?? createEmptyLiveState()
+      const base = current && current.mode === 'LIVE' ? current : createEmptyLiveState()
+      const inferredCount = message.studentCount !== undefined
+        ? message.studentCount
+        : message.eventType === 'ENTRY'
+          ? Math.min(CAPACITY, base.currentStudents + 1)
+          : message.eventType === 'EXIT'
+            ? Math.max(0, base.currentStudents - 1)
+            : base.currentStudents
+
       const numericId = Number(message.eventId.replace(/\D/g, '').slice(-8)) || Date.now() % 100000000
       return applyOccupancyUpdate(base, {
-        studentCount: message.studentCount,
+        studentCount: inferredCount,
         event: message.eventType,
         source: message.deviceId.includes('ESP32') ? 'ESP32_IR' : message.deviceId,
         receivedAt: message.receivedAt,
@@ -302,10 +307,12 @@ export default function App() {
       })
     })
 
-    void dashboardService.submitHardwareEvent(message).catch((submitError) => {
-      setSerialWarning(submitError instanceof Error ? submitError.message : 'Could not submit hardware event')
-    })
-  }, [fetchedData])
+    if (message.studentCount !== undefined) {
+      void dashboardService.submitHardwareEvent(message).catch((submitError) => {
+        setSerialWarning(submitError instanceof Error ? submitError.message : 'Could not submit hardware event')
+      })
+    }
+  }, [])
 
   const serial = useEsp32Serial(handleHardwareMessage)
   const data = liveData ?? fetchedData
@@ -340,7 +347,7 @@ export default function App() {
   }, [])
 
   const handleResetSession = useCallback(() => {
-    seenEventIdsRef.current.clear()
+    lastEventFingerprintRef.current.clear()
     setSerialWarning('')
     setManualCountDraft(null)
     const fresh = createEmptyLiveState()
@@ -359,7 +366,7 @@ export default function App() {
   }, [serial.connected])
 
   const handleReturnToDemo = useCallback(() => {
-    seenEventIdsRef.current.clear()
+    lastEventFingerprintRef.current.clear()
     setSerialWarning('')
     setManualCountDraft(null)
     setLiveData(null)

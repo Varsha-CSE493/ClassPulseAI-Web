@@ -21,6 +21,10 @@ export function useEsp32Serial(
   onMessage: (message: Esp32HardwareMessage) => void,
 ) {
   const supported = isWebSerialSupported()
+  const onMessageRef = useRef(onMessage)
+  useEffect(() => {
+    onMessageRef.current = onMessage
+  }, [onMessage])
   const portRef = useRef<SerialPortLike | null>(null)
   const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null)
   const closingRef = useRef(false)
@@ -71,30 +75,48 @@ export function useEsp32Serial(
     const decoder = new TextDecoder()
     let buffer = ''
     try {
+      const processLine = (rawLine: string) => {
+        const line = rawLine.trim()
+        if (!line) return
+        appendLog('RX', line)
+        try {
+          const message = parseEsp32Line(line)
+          if (message) {
+            onMessageRef.current(message)
+            setError('')
+            setStatusMessage(`Receiving live data from ${message.deviceId}`)
+          }
+        } catch (parseError) {
+          setError(parseError instanceof Error ? parseError.message : 'Rejected ESP32 serial data')
+        }
+      }
+
       while (true) {
         const { value, done } = await reader.read()
         if (done) break
         buffer += decoder.decode(value, { stream: true })
-        let newline = buffer.indexOf('\n')
-        while (newline >= 0) {
-          const line = buffer.slice(0, newline).trim()
-          buffer = buffer.slice(newline + 1)
-          if (line) {
-            appendLog('RX', line)
-            try {
-              const message = parseEsp32Line(line)
-              if (message) {
-                onMessage(message)
-                setError('')
-                setStatusMessage(`Receiving live data from ${message.deviceId}`)
-              }
-            } catch (parseError) {
-              setError(parseError instanceof Error ? parseError.message : 'Rejected ESP32 serial data')
-            }
+        let match = /\r\n|\n|\r/.exec(buffer)
+        while (match) {
+          const line = buffer.slice(0, match.index)
+          buffer = buffer.slice(match.index + match[0].length)
+          processLine(line)
+          match = /\r\n|\n|\r/.exec(buffer)
+        }
+        // Flush complete JSON objects even if the ESP32 sketch uses Serial.print() without a newline.
+        const openBrace = buffer.indexOf('{')
+        const closeBrace = buffer.lastIndexOf('}')
+        if (openBrace >= 0 && closeBrace > openBrace) {
+          const candidate = buffer.slice(openBrace, closeBrace + 1)
+          try {
+            JSON.parse(candidate)
+            buffer = buffer.slice(closeBrace + 1)
+            processLine(candidate)
+          } catch {
+            // Incomplete JSON chunk; wait for the rest of the packet.
           }
-          newline = buffer.indexOf('\n')
         }
       }
+      if (buffer.trim()) processLine(buffer)
     } catch (readError) {
       if (!closingRef.current) {
         const msg = readError instanceof Error ? readError.message : 'ESP32 serial connection lost'
@@ -111,7 +133,7 @@ export function useEsp32Serial(
         cleanupConnection('ESP32 disconnected. Click Connect to reconnect anytime.')
       }
     }
-  }, [appendLog, cleanupConnection, onMessage])
+  }, [appendLog, cleanupConnection])
 
   const openPort = useCallback(async (port: SerialPortLike) => {
     closingRef.current = false
@@ -119,6 +141,8 @@ export function useEsp32Serial(
     setError('')
     try {
       await port.open({ baudRate, dataBits: 8, stopBits: 1, parity: 'none' })
+      // Assert DTR without toggling RTS so ESP32-S3 Native USB CDC begins streaming without resetting the chip.
+      await port.setSignals?.({ dataTerminalReady: true, requestToSend: false }).catch(() => undefined)
       if (!port.readable) {
         await port.close().catch(() => undefined)
         throw new Error('The selected port has no readable stream. Check the ESP32 USB serial port.')

@@ -10,6 +10,7 @@ export interface SerialPortLike {
   writable: WritableStream<Uint8Array> | null
   open: (options: { baudRate: number; dataBits: number; stopBits: number; parity: 'none' }) => Promise<void>
   close: () => Promise<void>
+  setSignals?: (signals: { dataTerminalReady?: boolean; requestToSend?: boolean }) => Promise<void>
   getInfo?: () => SerialPortInfo
 }
 
@@ -48,61 +49,125 @@ export function formatSerialLabel(port: SerialPortLike): string {
 
 function toBoolean(value: unknown, fallback = false): boolean {
   if (typeof value === 'boolean') return value
-  if (value === 1 || value === 'true' || value === '1') return true
-  if (value === 0 || value === 'false' || value === '0') return false
+  if (value === 1 || value === '1') return true
+  if (value === 0 || value === '0') return false
+  if (typeof value === 'string') {
+    const lower = value.trim().toLowerCase()
+    if (['true', 'high', 'triggered', 'detected', 'active', 'on'].includes(lower)) return true
+    if (['false', 'low', 'clear', 'idle', 'inactive', 'off'].includes(lower)) return false
+  }
   return fallback
+}
+
+function normalizeEventType(raw: unknown): Esp32HardwareMessage['eventType'] | null {
+  if (typeof raw !== 'string') return null
+  const upper = raw.trim().toUpperCase()
+  if (['ENTRY', 'ENTER', 'ENTERED', 'IN', 'INC', 'INCREMENT'].includes(upper)) return 'ENTRY'
+  if (['EXIT', 'LEAVE', 'EXITED', 'OUT', 'DEC', 'DECREMENT'].includes(upper)) return 'EXIT'
+  if (['HEARTBEAT', 'STATUS', 'PING', 'SYNC', 'SENSOR', 'IDLE'].includes(upper)) return 'HEARTBEAT'
+  return null
+}
+
+function parsePlainTextEsp32Line(trimmed: string): Esp32HardwareMessage | null {
+  const upper = trimmed.toUpperCase()
+  const hasEntry = /\b(ENTRY|ENTERED|STUDENT_IN)\b/.test(upper)
+  const hasExit = /\b(EXIT|EXITED|STUDENT_OUT)\b/.test(upper)
+  const countMatch = trimmed.match(/\b(?:student\s*count|students|occupancy|count)\s*[:=]\s*(-?\d+)/i)
+  const ir1Trigger = /\b(?:ir\s*1|sensor\s*1)\s*[:=]?\s*(1|true|high|triggered|detected|active)\b/i.test(trimmed)
+  const ir2Trigger = /\b(?:ir\s*2|sensor\s*2)\s*[:=]?\s*(1|true|high|triggered|detected|active)\b/i.test(trimmed)
+
+  if (!hasEntry && !hasExit && !countMatch && !ir1Trigger && !ir2Trigger) {
+    return null
+  }
+
+  let studentCount: number | undefined
+  if (countMatch) {
+    const parsedNum = Number(countMatch[1])
+    if (Number.isFinite(parsedNum)) {
+      studentCount = Math.max(0, Math.min(60, Math.round(parsedNum)))
+    }
+  }
+
+  const eventType: Esp32HardwareMessage['eventType'] = hasEntry
+    ? 'ENTRY'
+    : hasExit
+      ? 'EXIT'
+      : 'HEARTBEAT'
+
+  return {
+    deviceId: 'ESP32-USB-SERIAL',
+    classroomId: 1,
+    eventId: `esp32-${Date.now()}-${fallbackEventCounter++}`,
+    hasExplicitEventId: false,
+    eventType,
+    studentCount,
+    sensor1: ir1Trigger,
+    sensor2: ir2Trigger,
+    receivedAt: new Date().toISOString(),
+  }
 }
 
 export function parseEsp32Line(line: string): Esp32HardwareMessage | null {
   const trimmed = line.trim()
+  if (!trimmed) return null
+
   const jsonStart = trimmed.indexOf('{')
   const jsonEnd = trimmed.lastIndexOf('}')
-  if (jsonStart < 0 || jsonEnd < jsonStart) return null
+  if (jsonStart < 0 || jsonEnd < jsonStart) {
+    return parsePlainTextEsp32Line(trimmed)
+  }
 
   let parsed: Record<string, unknown>
   try {
     parsed = JSON.parse(trimmed.slice(jsonStart, jsonEnd + 1)) as Record<string, unknown>
   } catch {
-    throw new Error('ESP32 sent invalid JSON')
+    return parsePlainTextEsp32Line(trimmed)
   }
 
-  const rawDeviceId = typeof parsed.deviceId === 'string' ? parsed.deviceId.trim() : 'ESP32-USB-SERIAL'
-  if (!rawDeviceId) throw new Error('Device ID cannot be empty')
+  const rawDevice = parsed.deviceId ?? parsed.device_id ?? parsed.device
+  const rawDeviceId = typeof rawDevice === 'string' && rawDevice.trim()
+    ? rawDevice.trim()
+    : 'ESP32-USB-SERIAL'
 
-  const rawClassroomId = parsed.classroomId === undefined ? 1 : Number(parsed.classroomId)
+  const rawClassroom = parsed.classroomId ?? parsed.classroom_id
+  const rawClassroomId = rawClassroom === undefined ? 1 : Number(rawClassroom)
   if (!Number.isInteger(rawClassroomId) || rawClassroomId <= 0) {
     throw new Error('classroomId must be a positive integer')
   }
 
-  const rawEventId = parsed.eventId === undefined || parsed.eventId === null
-    ? `esp32-${Date.now()}-${fallbackEventCounter++}`
-    : String(parsed.eventId).trim()
-  if (!rawEventId) {
-    throw new Error('eventId cannot be empty')
-  }
+  const explicitEventId = parsed.eventId ?? parsed.event_id ?? parsed.id
+  const hasExplicitEventId = explicitEventId !== undefined && explicitEventId !== null && String(explicitEventId).trim().length > 0
+  const rawEventId = hasExplicitEventId
+    ? String(explicitEventId).trim()
+    : `esp32-${Date.now()}-${fallbackEventCounter++}`
 
-  const rawEventType = typeof parsed.eventType === 'string'
-    ? parsed.eventType.trim().toUpperCase()
-    : 'HEARTBEAT'
-  const normalizedEventType = rawEventType === 'STATUS' ? 'HEARTBEAT' : rawEventType
-  if (!['ENTRY', 'EXIT', 'HEARTBEAT'].includes(normalizedEventType)) {
+  const rawEvent = parsed.eventType ?? parsed.event_type ?? parsed.event ?? parsed.type ?? parsed.action
+  const normalizedEventType = rawEvent === undefined
+    ? 'HEARTBEAT'
+    : normalizeEventType(rawEvent)
+  if (!normalizedEventType) {
     throw new Error('eventType must be ENTRY, EXIT, or HEARTBEAT')
   }
 
-  const rawCount = parsed.studentCount ?? parsed.count ?? parsed.students
-  const studentCount = Number(rawCount)
-  if (!Number.isInteger(studentCount) || studentCount < 0 || studentCount > 60) {
-    throw new Error('studentCount must be an integer between 0 and 60')
+  const rawCount = parsed.studentCount ?? parsed.student_count ?? parsed.count ?? parsed.students ?? parsed.occupancy ?? parsed.total
+  let studentCount: number | undefined
+  if (rawCount !== undefined && rawCount !== null && rawCount !== '') {
+    const parsedNum = Number(rawCount)
+    if (!Number.isFinite(parsedNum) || parsedNum < 0) {
+      throw new Error('studentCount must be a non-negative number')
+    }
+    studentCount = Math.max(0, Math.min(60, Math.round(parsedNum)))
   }
 
-  const sensor1 = toBoolean(parsed.sensor1, false)
-  const sensor2 = toBoolean(parsed.sensor2, false)
+  const sensor1 = toBoolean(parsed.sensor1 ?? parsed.ir1 ?? parsed.ir_1 ?? parsed.sensor_1 ?? parsed.s1, false)
+  const sensor2 = toBoolean(parsed.sensor2 ?? parsed.ir2 ?? parsed.ir_2 ?? parsed.sensor_2 ?? parsed.s2, false)
 
   return {
     deviceId: rawDeviceId,
     classroomId: rawClassroomId,
     eventId: rawEventId,
-    eventType: normalizedEventType as Esp32HardwareMessage['eventType'],
+    hasExplicitEventId,
+    eventType: normalizedEventType,
     studentCount,
     sensor1,
     sensor2,

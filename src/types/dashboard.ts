@@ -17,8 +17,9 @@ export interface Esp32HardwareMessage {
   deviceId: string
   classroomId: number
   eventId: string
+  hasExplicitEventId?: boolean
   eventType: 'ENTRY' | 'EXIT' | 'HEARTBEAT'
-  studentCount: number
+  studentCount?: number
   sensor1: boolean
   sensor2: boolean
   receivedAt: string
