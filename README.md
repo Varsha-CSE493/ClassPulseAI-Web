@@ -88,3 +88,10 @@ docker compose up --build -d
 ```
 
 Open `http://localhost:8080` in desktop Chrome or Edge (`localhost` supports Web Serial API for direct ESP32 connection).
+
+## Deploy Docker on Render
+
+`render.yaml` configures Render to build and serve `./Dockerfile` on Render's dynamic `$PORT` with an HTTPS URL (which supports Web Serial API for connecting your ESP32):
+
+1. Open `https://render.com/deploy?repo=https://github.com/Varsha-CSE493/ClassPulseAI-Web` (or create a **New > Blueprint** / **Web Service (Docker)** in Render connected to `Varsha-CSE493/ClassPulseAI-Web`).
+2. Click **Apply** / **Deploy** to get your live `https://classpulseai-web.onrender.com` URL.

@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: classpulseai-web
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: VITE_BASE_PATH
+        value: /
+      - key: VITE_API_MODE
+        value: demo
